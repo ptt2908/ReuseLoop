@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main, week-14]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App lint, test and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  artifacts:
+    name: CP11.1 artifact hashes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify committed binaries against SHA256SUMS
+        working-directory: artifacts/cp11
+        run: sha256sum -c SHA256SUMS
+      - name: Verify SHA256SUMS matches the hashes pinned in the app
+        run: |
+          set -eu
+          for kind in registry state; do
+            sum=$(awk -v k="$kind" '$2 == k { print toupper($1) }' artifacts/cp11/SHA256SUMS)
+            grep -q "$kind: \"$sum\"" app/src/domain/contractBinary.ts
+            echo "$kind pinned: $sum"
+          done
