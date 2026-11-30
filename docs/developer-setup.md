@@ -1,14 +1,15 @@
 # Developer Setup and Artifact Recovery
 
-This guide starts the app and prepares the exact contract artifacts required by the live item lookup. The project uses the public CKB Testnet and does not require Docker.
+This guide starts the app, explains where the exact CP11.1 contract binaries come from, and shows how to rebuild and test the contracts. The project uses the public CKB Testnet and does not require Docker.
 
 ## Prerequisites
 
-- Node.js and npm compatible with the versions locked in `app/package-lock.json`.
+- Node.js and npm compatible with the versions locked in `app/package-lock.json` (Node 18+ for the recovery script).
 - Chrome or another modern browser.
 - Network access to the CKB Testnet RPC and indexer.
-- A JoyID CKB Testnet signer for transaction preview/signing. Read-only lookup can use the app's configured demo address, but a connected JoyID wallet is needed for the full administrator workflow.
-- Registry and State contract binary files whose SHA-256 values match the pinned values below. The app requires them for lookup and lifecycle preview as well as deployment; selecting a file with the right name is not sufficient.
+- For read-only lookup: nothing else. The app reads the administrator's cells through `TESTNET_ADDRESS` and loads the verified contract code from Testnet.
+- For lifecycle or registration transactions: the administrator JoyID CKB Testnet signer. Do not enter a seed phrase or private key in the app.
+- For rebuilding/testing contracts: WSL (Ubuntu) with Rust, the `riscv64imac-unknown-none-elf` target and Clang/LLVM 16+ (see [build provenance](build-provenance.md)).
 
 ## Start the frontend
 
@@ -20,48 +21,55 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite, normally `http://localhost:5173`.
+Open the local URL printed by Vite, normally `http://localhost:5173`, then enter an Item ID and click **Look up item**. On the first lookup the app loads the Registry and State binaries from their canonical Testnet code cells and checks their SHA-256 before using them; no file selection is needed.
 
-Expand **Admin / Registry setup** and select one file in each binary field. The app validates SHA-256 in the browser before retaining the artifact. The selected `File` data is kept in React page state, not in local storage; select both files again after a page reload.
+## CP11.1 contract artifacts
 
-## Pinned CP11.1 artifacts
+The live Registry and State cells use `hash_type: data1`, so they are bound to these exact bytes. The canonical copy is on chain; a copy is committed in `artifacts/cp11/`.
 
-| Artifact | SHA-256 | Current local file |
+| Artifact | SHA-256 | Canonical code cell |
 |---|---|---|
-| Registry | `C45C0EDE3B95BF4A447FEC1AC18E7756175755D7F832AB964503E0EE19BC5A88` | `%TEMP%\reuseloop-cp11-verified-stripped\registry` |
-| State | `376A80EE27C79ACC762AB1D828F17AA15499F41B05C2C07067F4429032418A03` | `%TEMP%\reuseloop-cp11-verified-stripped\state` |
+| Registry | `C45C0EDE3B95BF4A447FEC1AC18E7756175755D7F832AB964503E0EE19BC5A88` | `0xeffd3bffa01e3c24ce114633be043fa3103549de542414877da21e119120a40c:0` |
+| State | `376A80EE27C79ACC762AB1D828F17AA15499F41B05C2C07067F4429032418A03` | `0xeffd3bffa01e3c24ce114633be043fa3103549de542414877da21e119120a40c:1` |
 
-Both files were present on this machine and matched those hashes on 2026-11-17. `%TEMP%` may be cleared by Windows, so keep a verified local backup outside the temporary directory. Do not change the hashes pinned in `app/src/domain/deploymentPreview.ts` to make a different binary pass.
+Do not change the hashes pinned in `app/src/domain/contractBinary.ts` to make a different binary pass, and do not redeploy: a new deployment would not be referenced by the existing Registry and State cells. Data hashes, deployments and live cells are listed in [on-chain references](onchain-references.md).
 
-You can verify the current files in PowerShell with:
-
-```powershell
-Get-FileHash -Algorithm SHA256 "$env:TEMP\reuseloop-cp11-verified-stripped\registry"
-Get-FileHash -Algorithm SHA256 "$env:TEMP\reuseloop-cp11-verified-stripped\state"
-```
-
-## Rebuild from the checked-in contract sources
-
-The contract Makefiles build the stripped binaries into `reuse-loop-contracts/build/release/registry` and `reuse-loop-contracts/build/release/state`. From PowerShell, the WSL commands are:
+### Verify or recover the files
 
 ```powershell
-wsl.exe -e bash -lc "cd /mnt/d/CKB_prj/ReuseLoop/reuse-loop-contracts && make prepare && make build"
-wsl.exe -e bash -lc "cd /mnt/d/CKB_prj/ReuseLoop/reuse-loop-contracts && sha256sum build/release/registry build/release/state"
+# From the repository root
+Get-FileHash -Algorithm SHA256 .\artifacts\cp11\registry, .\artifacts\cp11\state
+
+# Re-download from the canonical deployment (read-only; verifies SHA-256 before writing)
+node scripts/recover-cp11-artifacts.mjs
 ```
 
-`make build` clears and recreates the release build directory. It needs the pinned Rust RISC-V target and the LLVM/Clang tools used by the contract Makefiles. Only use the rebuilt files if their SHA-256 values match the pinned CP11.1 values above; otherwise stop and resolve the artifact mismatch before lookup or deployment.
+In WSL, `cd artifacts/cp11 && sha256sum -c SHA256SUMS` performs the same check. The files can also be selected manually under **Admin / Registry setup**, or loaded there with **Load verified binaries from Testnet**.
 
-The WSL environment previously reported `clang --version` as 18.1.3, while the contract Makefile's helper reported that it could not find Clang 16+ during `make test`. That helper probes `llvm-strip` and related tools, so the test warning does not establish that the RISC-V build toolchain is ready. The Week 12 report records the contract tests as passing; a fresh contract-binary rebuild was not part of CP12.4 verification.
+## Rebuild and test the contracts
 
-## Run and verify
+From PowerShell:
+
+```powershell
+wsl.exe -e bash -lc "cd /mnt/d/CKB_prj/ReuseLoop/reuse-loop-contracts && make prepare && make build && make test"
+```
+
+`scripts/find_clang` now also detects versioned `llvm-strip-18/17/16` packages, so Ubuntu 24.04/WSL with `clang-18` builds without `CLANG`, `AR` or `OBJCOPY` overrides. To force a specific toolchain, pass only `CLANG`, for example `make build CLANG=clang-18`; the contract Makefiles derive `llvm-ar-18` and `llvm-objcopy-18` from that name.
+
+A rebuild produces RISC-V binaries in `reuse-loop-contracts/build/release/`, but **their SHA-256 will not match CP11.1**: rustc version, unpinned dependencies at the time of CP11.1 and absolute source paths embedded by the build all change the bytes. Rebuilt binaries are for toolchain and test verification only; the app and the Testnet cells keep using the CP11.1 bytes. See [build provenance](build-provenance.md).
+
+## Run and verify the app
 
 From `app`:
 
 ```powershell
 npm test
+npm run lint
 npm run build
 ```
 
-For the existing demo, open the page with the item query parameter, select both verified artifacts, connect the administrator JoyID wallet for lifecycle preview/signing, and click **Look up item**. The query parameter pre-fills the item ID but does not trigger a lookup. After a confirmed lifecycle transaction, click **Look up item** again to refresh the displayed status and history.
+Vite reports a large JavaScript chunk warning during `npm run build`; it does not fail the build.
 
-Use the [Week 12 demo guide](week12-demo.md) for the current item, confirmed transaction references, read-only walkthrough, and recovery steps for delayed RPC/indexer results. Do not submit a new Testnet transaction just to reproduce the existing demo.
+## Demo
+
+Use the [Week 12 demo guide](week12-demo.md) for the walkthrough and [on-chain references](onchain-references.md) for transaction hashes. Lookup is user-triggered; after a confirmed lifecycle transaction, click **Look up item** again to refresh the status and history. Do not submit a new Testnet transaction just to reproduce the existing demo.
