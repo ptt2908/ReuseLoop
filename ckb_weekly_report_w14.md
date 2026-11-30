@@ -82,7 +82,7 @@ Each preview used the canonical State code cell, and the UI showed the pending (
 | RPC drop / outage / retry | Passed (raw error text noted as F-004) |
 | JoyID connect and rejection | Passed |
 | Lifecycle on item 1 (3 Testnet transactions) | Passed; blocks 23,235,236 / 23,235,262 / 23,235,293 |
-| Nervos Talk / Telegram feedback | Requested; none received at the time of writing |
+| Community feedback | First review received on 2026-12-01 (see 5.1); follow-up planned for Weeks 15–16 |
 
 ## 4. Key Learnings
 
@@ -104,18 +104,31 @@ Two documentation errors (the wrong deployment and an undocumented item) were on
 
 ## 5. Challenges and Open Questions
 
-- **Community feedback:** the Nervos Talk thread and Telegram request have not received responses yet.
+### 5.1. First Community Feedback (2026-12-01)
+
+A community reviewer, drawing on the same issue in another CKB project (CrowdCell), replied to the review questions:
+
+- **Prioritize reproducible builds.** Of the three open areas, reproducible builds are the cheapest to fix and should come first.
+- **Track the contract lockfile.** `reuse-loop-contracts/.gitignore` contained `/Cargo.lock`, so anyone rebuilding gets whatever dependency versions resolve that day and can end up with a different code hash. Tracking the contract lockfiles is what made deployed hashes reproducible for them.
+- **Host `ar` on macOS.** Building outside the Docker script on a Mac, the host `ar` can drop `libc.o` from the `ckb-std` link and change the hash.
+- **Single administrator is acceptable** for a Testnet MVP, because the README states the limitation plainly.
+
+Response: the lockfile point is already partly addressed. Week 14 removed `/Cargo.lock` from `.gitignore` and committed the lockfile (branch `week-14`, not yet pushed when the feedback arrived). The remaining points will be checked and the code and documentation updated in **Weeks 15–16**; they are tracked as F-007 to F-009 in `docs/review-feedback.md`.
+
+### 5.2. Other Open Items
+
 - **Public indexer latency:** previews built right after a confirmation took 40–110 s (F-006).
 - **UX polish (P2):** friendlier RPC error text (F-004), the Submit button label while JoyID is open (F-005), long Cell Data, and bundle size.
 - **Program decisions pending:** final demo date, possible extension, and whether a hosted app is required.
 
-## 6. Plan for the Next Review Window
+## 6. Plan for Weeks 15–16
 
-1. Share `REVIEW.md` in the Nervos Talk thread and Telegram, and follow up with the program.
-2. Triage incoming feedback into `docs/review-feedback.md`; address P0/P1 findings first.
-3. Decide on F-004 to F-006 and the bundle warning after feedback.
-4. If a new deployment is ever needed, follow the policy in `docs/build-provenance.md` first.
+1. **Reproducible builds first (F-007).** Push the tracked `Cargo.lock`, pin the Rust toolchain, remove path dependence (`--remap-path-prefix` or the Docker script), and confirm that two independent builds (local WSL and CI) produce identical SHA-256 values. Record the result in `docs/build-provenance.md`.
+2. **Archiver check (F-008).** Verify how the Makefile selects `AR` on macOS and Linux, make the build fail or warn when a non-LLVM `ar` is used, and document the supported build paths.
+3. **Keep the single-administrator limitation explicit (F-009)** in the README and `REVIEW.md`; no change to the authorization model for the MVP.
+4. Continue collecting feedback in Nervos Talk and Telegram, then decide on the P2 items (F-004 to F-006) and the bundle warning.
+5. If a new deployment is ever needed, follow the policy in `docs/build-provenance.md` first.
 
 ## Week 14 Final Result
 
-ReuseLoop's deployed contract code is now recoverable from Testnet and committed with verified hashes, the documentation matches the chain, and a reviewer can run the read-only demo without a wallet or files. A bug caused by a duplicate deployment, which had blocked every lifecycle and registration preview since 16 Nov, was fixed and verified with a full Borrow → Return → Available cycle on Testnet. The contract build works without overrides, all 77 contract tests and 76 app tests pass, lint is clean, and CI is ready. Community feedback is the main open item.
+ReuseLoop's deployed contract code is now recoverable from Testnet and committed with verified hashes, the documentation matches the chain, and a reviewer can run the read-only demo without a wallet or files. A bug caused by a duplicate deployment, which had blocked every lifecycle and registration preview since 16 Nov, was fixed and verified with a full Borrow → Return → Available cycle on Testnet. The contract build works without overrides, all 77 contract tests and 76 app tests pass, lint is clean, and CI is ready. The first community review prioritized reproducible builds and accepted the single-administrator scope; its build findings will be checked and addressed in Weeks 15–16.

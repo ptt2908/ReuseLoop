@@ -15,4 +15,6 @@ Each item records where the feedback came from and how it will be closed. Priori
 
 | ID | Date | Source | Summary | Priority | Owner | Acceptance criteria | Status |
 |---|---|---|---|---|---|---|---|
-| — | — | Nervos Talk / Telegram / program | No feedback received yet (Talk thread public since 2026-11-24; Telegram request sent). | — | — | — | Waiting |
+| F-007 | 2026-12-01 | Community reviewer | Do reproducible builds first. `/Cargo.lock` in `reuse-loop-contracts/.gitignore` lets rebuilders resolve different dependency versions and get a different code hash; tracking contract lockfiles made deployed hashes reproduce in CrowdCell. | P1 | Pham Tan Thinh | `Cargo.lock` tracked (done in Week 14, `46ded62`); toolchain pinned; path-independent build; two independent builds (WSL and CI) give identical SHA-256, recorded in [build provenance](build-provenance.md). | Partly done; check and update in Weeks 15–16 |
+| F-008 | 2026-12-01 | Community reviewer | Building outside the Docker script on macOS, the host `ar` can drop `libc.o` from the `ckb-std` link and change the hash. | P1 | Pham Tan Thinh | Makefile behavior verified; build fails or warns when `AR` is not LLVM `ar`; supported build paths documented. | Check and update in Weeks 15–16 |
+| F-009 | 2026-12-01 | Community reviewer | Single administrator is acceptable for a Testnet MVP because the README states it plainly. | — | Pham Tan Thinh | README and `REVIEW.md` keep the limitation explicit. | Accepted; keep wording in Weeks 15–16 |
