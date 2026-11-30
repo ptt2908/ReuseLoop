@@ -1,20 +1,22 @@
 import { ccc } from "@ckb-ccc/ccc";
+import type {
+  ContractBinaryKind,
+  VerifiedContractBinary,
+} from "./contractBinary";
+import {
+  CANONICAL_CODE_OUT_POINTS,
+  findExistingCodeCells,
+} from "./canonicalContracts";
 
-export type ContractBinaryKind = "registry" | "state";
-
-const EXPECTED_BINARY_SHA256: Record<ContractBinaryKind, string> = {
-  registry: "C45C0EDE3B95BF4A447FEC1AC18E7756175755D7F832AB964503E0EE19BC5A88",
-  state: "376A80EE27C79ACC762AB1D828F17AA15499F41B05C2C07067F4429032418A03",
-};
-
-export interface VerifiedContractBinary {
-  kind: ContractBinaryKind;
-  fileName: string;
-  byteLength: number;
-  sha256: string;
-  codeHash: string;
-  data: string;
-}
+export {
+  EXPECTED_BINARY_SHA256,
+  verifyContractBinary,
+  verifyContractBytes,
+} from "./contractBinary";
+export type {
+  ContractBinaryKind,
+  VerifiedContractBinary,
+} from "./contractBinary";
 
 export interface DeploymentOutputPreview {
   kind: ContractBinaryKind;
@@ -48,51 +50,9 @@ export interface DeploymentPreview {
 const FEE_WITNESS_RESERVE_BYTES = 4096;
 const MAX_FUNDING_CELLS = 100;
 
-function toHex(bytes: Uint8Array): string {
-  let result = "0x";
-  for (const byte of bytes) {
-    result += byte.toString(16).padStart(2, "0");
-  }
-  return result;
-}
-
 function formatOutPoint(cell: ccc.Cell): string {
   return String(cell.outPoint.txHash) + ":" +
     ccc.numFrom(cell.outPoint.index).toString();
-}
-
-export async function verifyContractBinary(
-  file: File,
-  kind: ContractBinaryKind,
-): Promise<VerifiedContractBinary> {
-  if (file.size === 0) {
-    throw new Error("The selected " + kind + " binary is empty.");
-  }
-
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const sha256 = Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("")
-    .toUpperCase();
-  const expected = EXPECTED_BINARY_SHA256[kind];
-
-  if (sha256 !== expected) {
-    throw new Error(
-      "The selected " + kind + " binary does not match the verified CP11 artifact. " +
-      "Expected SHA-256 " + expected + " but received " + sha256 + ".",
-    );
-  }
-
-  const data = toHex(bytes);
-  return {
-    kind,
-    fileName: file.name,
-    byteLength: bytes.length,
-    sha256,
-    codeHash: ccc.hashCkb(data),
-    data,
-  };
 }
 
 function makeInput(cell: ccc.Cell): ccc.CellInput {
@@ -176,6 +136,7 @@ export async function buildDeploymentPreview(
   const joyIdCellDeps = await client.getCellDeps(joyIdInfo.cellDeps);
   const transactionCellDeps = [...typeIdCellDeps, ...joyIdCellDeps];
   const candidates: ccc.Cell[] = [];
+  const ownerCells: ccc.Cell[] = [];
 
   for await (const cell of client.findCellsByLock(
     ownerLock,
@@ -184,9 +145,36 @@ export async function buildDeploymentPreview(
     "desc",
     MAX_FUNDING_CELLS,
   )) {
+    ownerCells.push(cell);
     if (!cell.cellOutput.type && String(cell.outputData).toLowerCase() === "0x") {
       candidates.push(cell);
     }
+  }
+
+  // Refuse a second deployment of code that is already live (data1 scripts
+  // reference code by data hash, so a duplicate only locks more CKB).
+  const deployedCodeHashes = [registry.codeHash, state.codeHash];
+  const existingCode = findExistingCodeCells(ownerCells, deployedCodeHashes);
+  for (const kind of ["registry", "state"] as const) {
+    const canonical = CANONICAL_CODE_OUT_POINTS[kind];
+    const separator = canonical.lastIndexOf(":");
+    const liveCanonical = await client.getCellLive(
+      ccc.OutPoint.from({
+        txHash: canonical.slice(0, separator),
+        index: Number(canonical.slice(separator + 1)),
+      }),
+      true,
+    );
+    if (liveCanonical) {
+      existingCode.push(...findExistingCodeCells([liveCanonical], deployedCodeHashes));
+    }
+  }
+  if (existingCode.length > 0) {
+    throw new Error(
+      "These contract binaries are already deployed on CKB Testnet at " +
+      [...new Set(existingCode.map((value) => value.toLowerCase()))].join(", ") +
+      ". Reuse the existing code cells; another deployment would only duplicate them and lock more CKB.",
+    );
   }
 
   if (candidates.length === 0) {

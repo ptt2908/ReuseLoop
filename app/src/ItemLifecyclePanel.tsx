@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ccc } from "@ckb-ccc/ccc";
 import type { VerifiedContractBinary } from "./domain/deploymentPreview";
 import type { WalletSession } from "./domain/wallet";
@@ -18,6 +18,10 @@ interface ItemLifecyclePanelProps {
   onBusyChange: (busy: boolean) => void;
   registryArtifact: VerifiedContractBinary | null;
   stateArtifact: VerifiedContractBinary | null;
+  ensureArtifacts: () => Promise<{
+    registry: VerifiedContractBinary;
+    state: VerifiedContractBinary;
+  }>;
 }
 
 
@@ -35,6 +39,7 @@ export default function ItemLifecyclePanel({
   onBusyChange,
   registryArtifact,
   stateArtifact,
+  ensureArtifacts,
 }: ItemLifecyclePanelProps) {
   const [itemId, setItemId] = useState(() =>
     new URLSearchParams(window.location.search).get("item") ?? "",
@@ -48,14 +53,21 @@ export default function ItemLifecyclePanel({
   const [submissionState, setSubmissionState] = useState<SubmissionState>("ready");
   const [submittedHash, setSubmittedHash] = useState("");
 
-  useEffect(() => {
+  const resetKey = [
+    wallet?.address ?? "",
+    registryArtifact?.codeHash ?? "",
+    stateArtifact?.codeHash ?? "",
+  ].join("|");
+  const [lastResetKey, setLastResetKey] = useState(resetKey);
+  if (lastResetKey !== resetKey) {
+    setLastResetKey(resetKey);
     setPreview(null);
     setSignedTransaction(null);
     setStatus("");
     setError("");
     setSubmissionState("ready");
     setSubmittedHash("");
-  }, [wallet?.address, registryArtifact?.codeHash, stateArtifact?.codeHash]);
+  }
 
   async function buildPreview() {
     if (
@@ -73,10 +85,6 @@ export default function ItemLifecyclePanel({
       setError("Connect the administrator JoyID wallet before preparing a lifecycle transaction.");
       return;
     }
-    if (!registryArtifact || !stateArtifact) {
-      setError("Verify both CP11.1 binaries in Checkpoint 2 first.");
-      return;
-    }
 
     setBuildBusy(true);
     setPreview(null);
@@ -88,13 +96,21 @@ export default function ItemLifecyclePanel({
     let clientOwner: ReturnType<typeof ccc.ClientPublicTestnet.open> | undefined;
 
     try {
+      let artifacts = registryArtifact && stateArtifact
+        ? { registry: registryArtifact, state: stateArtifact }
+        : null;
+      if (!artifacts) {
+        setStatus("Loading the verified CP11.1 contract code from CKB Testnet...");
+        artifacts = await ensureArtifacts();
+        setStatus("Reading the current live State and Registry cells, then preparing the next lifecycle transaction...");
+      }
       clientOwner = ccc.ClientPublicTestnet.open();
       const nextPreview = await buildLifecyclePreview(
         clientOwner.value,
         wallet.address,
         itemId,
-        registryArtifact,
-        stateArtifact,
+        artifacts.registry,
+        artifacts.state,
       );
       setPreview(nextPreview);
       const url = new URL(window.location.href);
@@ -326,8 +342,6 @@ export default function ItemLifecyclePanel({
 
   const canBuild = Boolean(
     wallet &&
-    registryArtifact &&
-    stateArtifact &&
     itemId.trim() &&
     !buildBusy &&
     !busy &&
@@ -394,7 +408,7 @@ export default function ItemLifecyclePanel({
       </p>
       {!wallet && <p>Connect the administrator JoyID wallet to prepare lifecycle transactions.</p>}
       {wallet && (!registryArtifact || !stateArtifact) && (
-        <p>Verify the Registry and State binaries in Checkpoint 2 first.</p>
+        <p>The verified CP11.1 contract code is loaded from CKB Testnet when you build the first preview.</p>
       )}
       {status && <p role="status">{status}</p>}
       {error && (

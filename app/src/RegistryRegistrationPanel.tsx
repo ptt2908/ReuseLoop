@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ccc } from "@ckb-ccc/ccc";
 import {
   buildAtomicRegistrationPreview,
@@ -52,19 +52,22 @@ export default function RegistryRegistrationPanel({
   const [signError, setSignError] = useState("");
   const [signStatus, setSignStatus] = useState("");
 
-  useEffect(() => {
+  const resetKey = [
+    walletAddress ?? "",
+    registryArtifact?.codeHash ?? "",
+    stateArtifact?.codeHash ?? "",
+    registryGenesisTxHash ?? "",
+  ].join("|");
+  const [lastResetKey, setLastResetKey] = useState(resetKey);
+  if (lastResetKey !== resetKey) {
+    setLastResetKey(resetKey);
     setPreview(null);
     setSignedTransaction(null);
     setError("");
     setStatus("");
     setSignError("");
     setSignStatus("");
-  }, [
-    walletAddress,
-    registryArtifact?.codeHash,
-    stateArtifact?.codeHash,
-    registryGenesisTxHash,
-  ]);
+  }
 
   function clearLocalSignature() {
     setSignedTransaction(null);

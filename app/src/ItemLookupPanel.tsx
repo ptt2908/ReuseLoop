@@ -9,6 +9,10 @@ interface ItemLookupPanelProps {
   ownerAddress: string | null;
   registryArtifact: VerifiedContractBinary | null;
   stateArtifact: VerifiedContractBinary | null;
+  ensureArtifacts: () => Promise<{
+    registry: VerifiedContractBinary;
+    state: VerifiedContractBinary;
+  }>;
 }
 
 function formatCkb(shannons: string): string {
@@ -28,6 +32,7 @@ export default function ItemLookupPanel({
   ownerAddress,
   registryArtifact,
   stateArtifact,
+  ensureArtifacts,
 }: ItemLookupPanelProps) {
   const [itemId, setItemId] = useState(() =>
     new URLSearchParams(window.location.search).get("item") ?? "",
@@ -46,11 +51,6 @@ export default function ItemLookupPanel({
       setError("Connect the administrator wallet before looking up an item.");
       return;
     }
-    if (!registryArtifact || !stateArtifact) {
-      setError("Verify both CP11.1 binaries in Checkpoint 2 before looking up an item.");
-      return;
-    }
-
     setBusy(true);
     setHistory([]);
     setHistoryError("");
@@ -61,13 +61,21 @@ export default function ItemLookupPanel({
     let clientOwner: ReturnType<typeof ccc.ClientPublicTestnet.open> | undefined;
 
     try {
+      let artifacts = registryArtifact && stateArtifact
+        ? { registry: registryArtifact, state: stateArtifact }
+        : null;
+      if (!artifacts) {
+        setStatus("Loading the verified CP11.1 contract code from CKB Testnet...");
+        artifacts = await ensureArtifacts();
+        setStatus("Reading the live Registry and State cells from CKB Testnet...");
+      }
       clientOwner = ccc.ClientPublicTestnet.open();
       const found = await lookupItemById(
         clientOwner.value,
         ownerAddress,
         itemId,
-        registryArtifact,
-        stateArtifact,
+        artifacts.registry,
+        artifacts.state,
       );
       setResult(found);
       try {
@@ -102,7 +110,7 @@ export default function ItemLookupPanel({
     try {
       await navigator.clipboard.writeText(url.toString());
       setCopyStatus("Lookup link copied.");
-    } catch (err) {
+    } catch {
       setCopyStatus(
         "Could not copy the link. Select and copy it manually: " + url.toString(),
       );
@@ -137,13 +145,13 @@ export default function ItemLookupPanel({
       <button
         type="button"
         onClick={findItem}
-        disabled={busy || !ownerAddress || !registryArtifact || !stateArtifact || !itemId.trim()}
+        disabled={busy || !ownerAddress || !itemId.trim()}
       >
         {busy ? "Looking up live cells..." : "Look up item"}
       </button>
       {!ownerAddress && <p>Connect the administrator wallet first.</p>}
       {ownerAddress && (!registryArtifact || !stateArtifact) && (
-        <p>Verify both Registry and State binaries in Checkpoint 2 first.</p>
+        <p>The verified CP11.1 contract code is loaded from CKB Testnet on the first lookup.</p>
       )}
       {status && <p role="status">{status}</p>}
       {error && (

@@ -7,6 +7,7 @@ import {
 import type { ItemStatus } from "./itemState";
 import { lookupItemById } from "./itemLookup";
 import type { VerifiedContractBinary } from "./deploymentPreview";
+import { selectCanonicalCodeCell } from "./canonicalContracts";
 
 const MAX_OWNER_CELLS = 500;
 const FEE_WITNESS_RESERVE_BYTES = 4096;
@@ -136,14 +137,7 @@ export async function buildLifecyclePreview(
       liveCodeCells.push(liveCell);
     }
   }
-  if (liveCodeCells.length === 0) {
-    throw new Error("No live State code cell matching the verified binary was found for this wallet.");
-  }
-  if (liveCodeCells.length > 1) {
-    throw new Error("Multiple live State code cells match this binary. Resolve the duplicate before building.");
-  }
-
-  const stateCodeCell = liveCodeCells[0];
+  const stateCodeCell = selectCanonicalCodeCell("state", liveCodeCells, outPointText);
   const stateCodeDep = ccc.CellDep.from({
     outPoint: stateCodeCell.outPoint,
     depType: "code",

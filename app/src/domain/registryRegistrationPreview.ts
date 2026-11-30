@@ -7,6 +7,7 @@ import {
   buildAtomicRegistrationTransaction,
 } from "./transactionBuilders";
 import type { VerifiedContractBinary } from "./deploymentPreview";
+import { selectCanonicalCodeCell } from "./canonicalContracts";
 
 const MAX_WALLET_CELLS = 100;
 const FEE_WITNESS_RESERVE_BYTES = 4096;
@@ -91,17 +92,7 @@ async function findLiveArtifactCell(
       liveMatches.push(liveCell);
     }
   }
-  if (liveMatches.length === 0) {
-    throw new Error(
-      "No live " + artifact.kind + " code cell matching the verified binary was found for this wallet.",
-    );
-  }
-  if (liveMatches.length > 1) {
-    throw new Error(
-      "More than one live " + artifact.kind + " code cell matches the verified binary. Resolve the duplicate before building a preview.",
-    );
-  }
-  return liveMatches[0];
+  return selectCanonicalCodeCell(artifact.kind, liveMatches, outPointText);
 }
 
 function validateRegistryCell(

@@ -11,6 +11,7 @@ import {
   type DeploymentPreview,
   type VerifiedContractBinary,
 } from "./domain/deploymentPreview";
+import { loadCanonicalContractBinaries } from "./domain/canonicalContracts";
 import {
   buildRegistryGenesisPreview,
   type RegistryGenesisPreview,
@@ -213,6 +214,52 @@ export default function App() {
       } else {
         setStateArtifact(null);
       }
+      setArtifactStatus("");
+      setDeploymentError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setArtifactBusy(false);
+    }
+  }
+
+  async function ensureContractArtifacts(): Promise<{
+    registry: VerifiedContractBinary;
+    state: VerifiedContractBinary;
+  }> {
+    if (registryArtifact && stateArtifact) {
+      return { registry: registryArtifact, state: stateArtifact };
+    }
+    const clientOwner = ccc.ClientPublicTestnet.open();
+    try {
+      const loaded = await loadCanonicalContractBinaries(clientOwner.value);
+      setRegistryArtifact(loaded.registry);
+      setStateArtifact(loaded.state);
+      setArtifactStatus(
+        "Loaded both CP11.1 binaries from the canonical Testnet deployment and verified their SHA-256.",
+      );
+      return loaded;
+    } finally {
+      try {
+        await clientOwner.dispose();
+      } catch {
+        // Cleanup errors do not change the loaded artifacts.
+      }
+    }
+  }
+
+  async function loadArtifactsFromTestnet() {
+    if (artifactBusy || genesisSigningBusy || registrationSigningBusy || lifecycleBusy) {
+      return;
+    }
+    const alreadyVerified = Boolean(registryArtifact && stateArtifact);
+    setArtifactBusy(true);
+    setDeploymentError("");
+    setArtifactStatus("Loading the CP11.1 binaries from the canonical Testnet deployment...");
+    try {
+      await ensureContractArtifacts();
+      if (alreadyVerified) {
+        setArtifactStatus("Both CP11.1 binaries are already verified.");
+      }
+    } catch (err) {
       setArtifactStatus("");
       setDeploymentError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -824,8 +871,8 @@ export default function App() {
           Look up the current Testnet status and history, then review the permitted lifecycle action.
         </p>
         <p className="setup-hint">
-          First-time setup? Open <strong>Admin / Registry setup</strong> below to verify the contract binaries and
-          initialize the Registry.
+          Lookup loads the verified CP11.1 contract code from CKB Testnet automatically. <strong>Admin / Registry
+          setup</strong> is only needed for deployment, Registry Genesis, and item registration.
         </p>
       </section>
 
@@ -833,6 +880,7 @@ export default function App() {
         ownerAddress={wallet?.address ?? TESTNET_ADDRESS}
         registryArtifact={registryArtifact}
         stateArtifact={stateArtifact}
+        ensureArtifacts={ensureContractArtifacts}
       />
 
       <ItemLifecyclePanel
@@ -841,6 +889,7 @@ export default function App() {
         onBusyChange={setLifecycleBusy}
         registryArtifact={registryArtifact}
         stateArtifact={stateArtifact}
+        ensureArtifacts={ensureContractArtifacts}
       />
 
       <details className="admin-area">
@@ -855,8 +904,13 @@ export default function App() {
           <section style={{ border: "1px solid #888", borderRadius: 8, padding: 16, marginBottom: 24 }}>
             <h2>Checkpoint 2 — Deployment Preview</h2>
             <p>
-              Select the CP11.1 Registry and State binaries. Each file is checked
-              against its verified SHA-256 before it can be used.
+              Load the CP11.1 Registry and State binaries from the canonical Testnet deployment, or select local
+              files. Either source is checked against its verified SHA-256 before it can be used.
+            </p>
+            <p style={{ marginTop: 12 }}>
+              <button type="button" onClick={loadArtifactsFromTestnet} disabled={artifactBusy}>
+                {artifactBusy ? "Verifying artifact..." : "Load verified binaries from Testnet"}
+              </button>
             </p>
             <p style={{ marginTop: 12 }}>
               <label>
