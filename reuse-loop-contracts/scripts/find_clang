@@ -12,7 +12,9 @@ fi
 # at the end.
 SEARCH_TARGET="${SEARCH_TARGET:-llvm-strip}"
 
-CANDIDATES=("${SEARCH_TARGET}" "${SEARCH_TARGET}-19" "${SEARCH_TARGET}-20" "${SEARCH_TARGET}-21" "${SEARCH_TARGET}-22")
+# Versioned 16-18 packages are included for Ubuntu 24.04 / WSL, which ships
+# llvm-strip-18 without an unversioned llvm-strip.
+CANDIDATES=("${SEARCH_TARGET}" "${SEARCH_TARGET}-19" "${SEARCH_TARGET}-20" "${SEARCH_TARGET}-21" "${SEARCH_TARGET}-22" "${SEARCH_TARGET}-18" "${SEARCH_TARGET}-17" "${SEARCH_TARGET}-16")
 
 BREW_PREFIX=$(brew --prefix 2> /dev/null)
 if [[ -n "${BREW_PREFIX}" ]]; then
