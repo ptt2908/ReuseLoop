@@ -1,6 +1,6 @@
 # On-chain References (CKB Testnet)
 
-Last verified: 2026-11-30 against the public Testnet RPC/indexer (`get_transaction`, `get_live_cell`, `get_cells`, `get_transactions`). Times are Asia/Bangkok (UTC+7). Explorer links use `https://testnet.explorer.nervos.org`.
+Last verified: 2026-12-01 (item 1 lifecycle added) against the public Testnet RPC/indexer (`get_transaction`, `get_live_cell`, `get_cells`, `get_transactions`). Times are Asia/Bangkok (UTC+7). Explorer links use `https://testnet.explorer.nervos.org`.
 
 This page is the single reference for transaction hashes, out-points and code hashes. Other documents link here instead of repeating them.
 
@@ -49,13 +49,16 @@ There is exactly one Registry on Testnet. Do not run Registry Genesis again.
 
 ### Item 1 — `0xe10d19809260fad918261fc2238683fc98fb76e4ac3a24d1f3ab3c39eb92f134`
 
-First registration test after Genesis. Not part of the Week 11/12 demo.
+First registration test after Genesis. Used in Week 14 to verify the full lifecycle with the Week 14 app.
 
 | Action | Result | Block | Time | Transaction |
 |---|---|---:|---|---|
 | Item registered | AVAILABLE | 22,999,323 | 2026-11-09 00:39 | [`0x9d7496f2e7cdaa13e862b1d86c9c8edb042c7f48074914491dcb6fefb06a5ce4`](https://testnet.explorer.nervos.org/transaction/0x9d7496f2e7cdaa13e862b1d86c9c8edb042c7f48074914491dcb6fefb06a5ce4) |
+| Borrow | BORROWED | 23,235,236 | 2026-11-30 23:56 | [`0xce6e201e728e16aa1a9d8be93a8b6bc495117aa71d7d7369b746bd0485ad435c`](https://testnet.explorer.nervos.org/transaction/0xce6e201e728e16aa1a9d8be93a8b6bc495117aa71d7d7369b746bd0485ad435c) |
+| Confirm return | RETURNED | 23,235,262 | 2026-12-01 00:00 | [`0xb50f066209e0575b9689a74e29a5d84316326e1c84e52f5de79c6e6c4bdfcc37`](https://testnet.explorer.nervos.org/transaction/0xb50f066209e0575b9689a74e29a5d84316326e1c84e52f5de79c6e6c4bdfcc37) |
+| Make available | AVAILABLE | 23,235,293 | 2026-12-01 00:05 | [`0x97e12b05d733203572a458875353b198071039a282dcd3ae8d3bd6b099921426`](https://testnet.explorer.nervos.org/transaction/0x97e12b05d733203572a458875353b198071039a282dcd3ae8d3bd6b099921426) |
 
-Live State cell (2026-11-30): `0x9d7496f2…5ce4:1`, status `AVAILABLE`.
+Live State cell (2026-12-01): `0x97e12b05…1426:0`, status `AVAILABLE`.
 
 ### Item 2 — `0x9f2e2c5938cb346f0d23e112bdf763ff21293285c98967afd181c261f09948c2` (demo item)
 
