@@ -50,7 +50,7 @@ done
 
 step "Toolchain (from rust-toolchain.toml)"
 cd "$A/reuse-loop-contracts"
-make prepare; record "prepare" $?
+make prepare; rc=$?; record "prepare" "$rc"
 rustc -vV; cargo -V
 echo "clang: $(scripts/find_clang) -> $($(scripts/find_clang) --version | head -n 1)"
 
@@ -61,20 +61,29 @@ cat /tmp/w15-ar-guard.txt
 if [ "$GUARD" -ne 0 ] && grep -q "is not an LLVM tool" /tmp/w15-ar-guard.txt; then record "ar-guard" 0; else record "ar-guard" 1; fi
 
 for dir in "$A" "$B"; do
+  label="build $(basename "$(dirname "$dir")")"
   step "make build in $dir"
-  (cd "$dir/reuse-loop-contracts" && make build); record "build $(basename "$(dirname "$dir")")" $?
+  (cd "$dir/reuse-loop-contracts" && make build); rc=$?
+  for bin in registry state; do
+    [ -s "$dir/reuse-loop-contracts/build/release/$bin" ] || { echo "missing build/release/$bin"; rc=1; }
+  done
+  record "$label" "$rc"
 done
 
 step "Compare binaries"
 (cd "$A/reuse-loop-contracts" && sha256sum build/release/registry build/release/state) | tee /tmp/w15-a.txt
 (cd "$B/reuse-loop-contracts" && sha256sum build/release/registry build/release/state) | tee /tmp/w15-b.txt
 ls -l "$A/reuse-loop-contracts/build/release/registry" "$A/reuse-loop-contracts/build/release/state"
-diff /tmp/w15-a.txt /tmp/w15-b.txt; SAME=$?
-record "two-locations-identical" $SAME
+if [ "$(wc -l < /tmp/w15-a.txt)" -eq 2 ] && [ "$(wc -l < /tmp/w15-b.txt)" -eq 2 ] && diff /tmp/w15-a.txt /tmp/w15-b.txt; then SAME=0; else SAME=1; fi
+record "two-locations-identical" "$SAME"
 
 step "Machine-specific paths left in the stripped binaries"
-LEAKS="$(strings -a "$A/reuse-loop-contracts/build/release/registry" "$A/reuse-loop-contracts/build/release/state" | grep -E "$HOME|/tmp/|/mnt/|/home/|\.cargo/registry" || true)"
-if [ -z "$LEAKS" ]; then echo "none"; record "no-path-leaks" 0; else echo "$LEAKS" | head -n 20; record "no-path-leaks" 1; fi
+if [ "$SAME" -ne 0 ] || [ ! -s "$A/reuse-loop-contracts/build/release/state" ]; then
+  echo "skipped: no binaries to scan"; record "no-path-leaks" 1
+else
+  LEAKS="$(strings -a "$A/reuse-loop-contracts/build/release/registry" "$A/reuse-loop-contracts/build/release/state" | grep -E "$HOME|/tmp/|/mnt/|/home/|\.cargo/registry" || true)"
+  if [ -z "$LEAKS" ]; then echo "none"; record "no-path-leaks" 0; else echo "$LEAKS" | head -n 20; record "no-path-leaks" 1; fi
+fi
 echo "remapped prefixes found:"
 strings -a "$A/reuse-loop-contracts/build/release/state" | grep -E "^/(reuse-loop-contracts|cargo)/" | sort -u | head -n 5 || true
 
