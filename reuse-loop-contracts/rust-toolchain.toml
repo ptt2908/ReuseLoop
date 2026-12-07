@@ -1,0 +1,7 @@
+# Pinned for reproducible contract builds (F-007). 1.99.1 is the toolchain that
+# produced the Week 13/14 builds (see docs/build-provenance.md). Change it only
+# together with a new checksums file and a provenance entry.
+[toolchain]
+channel = "1.99.1"
+targets = ["riscv64imac-unknown-none-elf"]
+profile = "minimal"

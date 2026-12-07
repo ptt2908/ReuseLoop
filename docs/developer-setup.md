@@ -54,9 +54,11 @@ From PowerShell:
 wsl.exe -e bash -lc "cd /mnt/d/CKB_prj/ReuseLoop/reuse-loop-contracts && make prepare && make build && make test"
 ```
 
-`scripts/find_clang` now also detects versioned `llvm-strip-18/17/16` packages, so Ubuntu 24.04/WSL with `clang-18` builds without `CLANG`, `AR` or `OBJCOPY` overrides. To force a specific toolchain, pass only `CLANG`, for example `make build CLANG=clang-18`; the contract Makefiles derive `llvm-ar-18` and `llvm-objcopy-18` from that name.
+`make prepare` installs the Rust toolchain pinned in `reuse-loop-contracts/rust-toolchain.toml` (1.99.1). `scripts/find_clang` detects versioned `llvm-strip-18/17/16` packages, so Ubuntu 24.04/WSL with `clang-18` builds without `CLANG`, `AR` or `OBJCOPY` overrides. To force a specific toolchain, pass only `CLANG`, for example `make build CLANG=clang-18`; the contract Makefiles derive `llvm-ar-18` and `llvm-objcopy-18` from that name. `make build` stops if `AR` or `OBJCOPY` is not an LLVM tool, and builds with `--locked` and path remapping (see [build provenance](build-provenance.md#week-15-reproducible-build-setup-f-007-f-008)). On macOS use `scripts/reproducible_build_docker`.
 
-A rebuild produces RISC-V binaries in `reuse-loop-contracts/build/release/`, but **their SHA-256 will not match CP11.1**: rustc version, unpinned dependencies at the time of CP11.1 and absolute source paths embedded by the build all change the bytes. Rebuilt binaries are for toolchain and test verification only; the app and the Testnet cells keep using the CP11.1 bytes. See [build provenance](build-provenance.md).
+To run the Week 15 checks (two clean clones built at different paths, tests, AR guard, app tests) from PowerShell: `powershell -ExecutionPolicy Bypass -File scripts\verify-w15.ps1`. Logs go to `docs/logs/`.
+
+A rebuild produces RISC-V binaries in `reuse-loop-contracts/build/release/`, but **their SHA-256 will not match CP11.1**: the rustc version and dependency versions used for CP11.1 were not recorded, and CP11.1 embeds the absolute paths of the machine that built it. Rebuilt binaries are for toolchain and test verification only; the app and the Testnet cells keep using the CP11.1 bytes. See [build provenance](build-provenance.md).
 
 ## Run and verify the app
 

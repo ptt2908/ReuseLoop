@@ -41,10 +41,30 @@ These hashes are identical to the Week 13 build of 2026-11-23, so the build is r
 
 Rebuilt binaries are used to confirm the toolchain and to run `make test` (77 passed). They are never deployed or pinned in place of CP11.1.
 
+## Week 15: reproducible build setup (F-007, F-008)
+
+Two community reviews asked for builds that anyone can reproduce. CP11.1 itself cannot be reproduced (its toolchain was not recorded), so the goal is that **the next deployment** can be rebuilt bit for bit by someone else. Changes in `reuse-loop-contracts/`:
+
+| Change | Why |
+|---|---|
+| `rust-toolchain.toml` pins `1.99.1` with the `riscv64imac-unknown-none-elf` target; `make prepare` installs it | Same rustc everywhere instead of whatever `stable` resolves to |
+| `CARGO_ARGS := --locked` (root and contract Makefiles) | Cargo fails instead of silently updating `Cargo.lock` |
+| `--remap-path-prefix` for the checkout (`→ /reuse-loop-contracts`) and `CARGO_HOME` (`→ /cargo`); `-ffile-prefix-map` for the C part through `TARGET_CFLAGS` | Panic/assertion messages no longer contain `/home/<user>/...` or the checkout path |
+| `make build` runs `check-tools` first: it stops unless `AR` and `OBJCOPY` report an LLVM version | A host `ar` (GNU ar, or BSD ar on macOS) can drop `libc.o` from the `ckb-std` archive and change the code hash |
+| `.gitattributes` keeps scripts, Makefiles, TOML and checksum files LF | The Windows checkout of this repository has `scripts/find_clang` and `SHA256SUMS` as CRLF files, which WSL cannot run or check |
+| CI workflow `contracts.yml` | Builds natively on a clean Ubuntu 24.04 runner and in the pinned Docker image, runs the tests, and compares hashes |
+
+### Supported build paths
+
+1. **Docker (canonical for a deployment):** `cd reuse-loop-contracts && scripts/reproducible_build_docker` checks the build against `checksums.txt`; `--update` regenerates it. The image is pinned by digest (`nervos/llvm-n-rust@sha256:c1abd0c0…0aa0f23ca`). Docker is not installed in the local WSL, so this path runs in CI.
+2. **Native Linux/WSL:** Ubuntu 24.04 with `clang-18` (`llvm-ar-18`, `llvm-objcopy-18` found automatically), then `make prepare && make build`. Compared with `checksums-native.txt`.
+3. **macOS:** use the Docker script. For a native build install Homebrew LLVM and pass only `CLANG`, for example `make build CLANG=$(brew --prefix llvm)/bin/clang`, so `llvm-ar` and `llvm-objcopy` come from the same directory. Do not set `AR=ar`; the build now refuses it.
+
+Results of the Week 15 checks (two clean clones at different paths, path-leak scan, tests, AR guard, CI) are in [verification-w15](verification-w15.md). Binaries built with these flags differ from the Week 13/14 builds because the embedded paths changed; they are still never used in place of CP11.1.
+
 ## Policy for any future deployment
 
 1. Do not redeploy to "match" a rebuild; the existing Registry/State cells would not reference the new code.
-2. Before a new release: pin the toolchain (`rust-toolchain.toml`), keep `Cargo.lock` committed, and either build with `scripts/reproducible_build_docker` (requires Docker) or add `--remap-path-prefix` for `$HOME`/`CARGO_HOME`.
-3. Record `make checksum` output and the exact command in this file before deploying, then pin the new hashes in `app/src/domain/contractBinary.ts` and `app/src/domain/canonicalContracts.ts` in the same change.
-
-`rust-toolchain.toml` was intentionally not added in Week 14: pinning 1.99.1 by version would make rustup download a separately named toolchain on the next build. The version is recorded above instead.
+2. Build the release with `scripts/reproducible_build_docker` from a clean checkout of a tagged commit, with `Cargo.lock` and `rust-toolchain.toml` unchanged, and commit the resulting `checksums.txt` before deploying.
+3. Deploy exactly those bytes, record the deployment transaction and the data1 code hashes in [on-chain references](onchain-references.md), and pin the new hashes in `app/src/domain/contractBinary.ts` and `app/src/domain/canonicalContracts.ts` in the same change.
+4. Anyone can then check the deployment by running the Docker script on the tagged commit and comparing with the code cell data.

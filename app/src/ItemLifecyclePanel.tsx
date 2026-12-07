@@ -8,9 +8,19 @@ import {
   classifySubmissionFailure,
   findFirstUnavailableInput,
   observeTransactionConfirmation,
+  resolveSendFailure,
   transactionHashesMatch,
   type SubmissionState,
 } from "./domain/submissionSafety";
+import {
+  browserStorage,
+  clearPendingTransaction,
+  loadPendingTransaction,
+  savePendingTransaction,
+  type PendingLifecycleTransaction,
+} from "./domain/pendingTransaction";
+
+const EXPLORER_TX_URL = "https://testnet.explorer.nervos.org/transaction/";
 
 interface ItemLifecyclePanelProps {
   wallet: WalletSession | null;
@@ -52,6 +62,18 @@ export default function ItemLifecyclePanel({
   const [error, setError] = useState("");
   const [submissionState, setSubmissionState] = useState<SubmissionState>("ready");
   const [submittedHash, setSubmittedHash] = useState("");
+  // A lifecycle transaction handed to the node in this or an earlier session
+  // and not yet confirmed (F-012). Read once from localStorage on mount.
+  const [pending, setPending] = useState<PendingLifecycleTransaction | null>(() =>
+    loadPendingTransaction(browserStorage()),
+  );
+  const [pendingBusy, setPendingBusy] = useState(false);
+  const [pendingStatus, setPendingStatus] = useState("");
+
+  function forgetPending(hash: string) {
+    clearPendingTransaction(browserStorage(), hash);
+    setPending(null);
+  }
 
   const resetKey = [
     wallet?.address ?? "",
@@ -71,6 +93,7 @@ export default function ItemLifecyclePanel({
 
   async function buildPreview() {
     if (
+      pending ||
       buildBusy ||
       busy ||
       otherSigningBusy ||
@@ -238,7 +261,23 @@ export default function ItemLifecyclePanel({
         return;
       }
 
-      setStatus("Submitting the signed lifecycle transaction to CKB Testnet...");
+      const record: PendingLifecycleTransaction = {
+        version: 1,
+        expectedHash: expectedHash.toLowerCase(),
+        signedTransactionJson: ccc.stringify(signedTransaction),
+        itemId: preview.itemId,
+        action: preview.action,
+        fromStatus: preview.fromStatus,
+        toStatus: preview.toStatus,
+        createdAt: new Date().toISOString(),
+      };
+      const saved = savePendingTransaction(browserStorage(), record);
+      setPending(record);
+      setStatus(
+        saved
+          ? "Submitting the signed lifecycle transaction to CKB Testnet..."
+          : "Submitting the signed lifecycle transaction to CKB Testnet... (this browser did not allow saving a local record; keep this tab open until confirmation)",
+      );
       sendStarted = true;
       const returnedHash = String(await clientOwner.value.sendTransaction(signedTransaction));
       if (!transactionHashesMatch(expectedHash, returnedHash)) {
@@ -255,6 +294,7 @@ export default function ItemLifecyclePanel({
         clientOwner!.value.waitTransaction(returnedHash, 0, 120_000, 2_000),
       );
       if (confirmation.kind === "confirmed") {
+        forgetPending(returnedHash);
         setSubmissionState("confirmed");
         setStatus(
           preview.action + " confirmed on CKB Testnet in block " +
@@ -268,14 +308,40 @@ export default function ItemLifecyclePanel({
         setStatus("Submitted, but block confirmation could not be checked yet. Check the transaction hash; do not resubmit.");
       }
     } catch (err) {
-      if (classifySubmissionFailure(sendStarted) === "uncertain") {
-        setSubmissionState("uncertain");
-        setStatus("Submission outcome uncertain. Check the expected transaction hash with a Testnet explorer before any retry.");
+      if (classifySubmissionFailure(sendStarted) === "uncertain" && clientOwner) {
+        // F-011: ask the node about the expected hash before calling it uncertain.
+        setStatus("The send call failed. Asking CKB Testnet whether it received the transaction...");
+        const client = clientOwner.value;
+        const resolution = await resolveSendFailure(err, async () => {
+          const response = await client.getTransaction(expectedHash);
+          return response ? { status: String(response.status), reason: response.reason } : undefined;
+        });
+        if (resolution.kind === "submitted") {
+          setSubmittedHash(expectedHash);
+          setSubmissionState("submitted");
+          setStatus(
+            "The send call reported an error, but CKB Testnet has the transaction (" + resolution.status +
+              "). Waiting for block confirmation; do not submit it again.",
+          );
+          setError(err instanceof Error ? err.message : String(err));
+        } else if (resolution.kind === "not-submitted") {
+          forgetPending(expectedHash);
+          setSignedTransaction(null);
+          setSubmissionState("ready");
+          setStatus("CKB Testnet refused the transaction, so nothing was submitted. The local signature was cleared; rebuild and review the preview.");
+          setError(resolution.reason);
+        } else {
+          setSubmissionState("uncertain");
+          setStatus(
+            "Submission outcome unknown. Do not resubmit. The expected hash is saved in this browser; check it with a Testnet explorer or with \"Check status\" below.",
+          );
+          setError(resolution.reason);
+        }
       } else {
         setSubmissionState("ready");
         setStatus("Could not preflight or open the Testnet client. The transaction was not submitted.");
+        setError(err instanceof Error ? err.message : String(err));
       }
-      setError(err instanceof Error ? err.message : String(err));
     } finally {
       if (clientOwner) {
         try {
@@ -304,6 +370,7 @@ export default function ItemLifecyclePanel({
         clientOwner!.value.waitTransaction(submittedHash, 0, 120_000, 2_000),
       );
       if (confirmation.kind === "confirmed") {
+        forgetPending(submittedHash);
         setSubmissionState("confirmed");
         setStatus(
           preview?.action + " confirmed on CKB Testnet in block " +
@@ -333,6 +400,87 @@ export default function ItemLifecyclePanel({
     }
   }
 
+  async function checkPendingStatus() {
+    if (!pending || pendingBusy) {
+      return;
+    }
+    const record = pending;
+    const isCurrent = Boolean(preview && preview.transaction.hash().toLowerCase() === record.expectedHash);
+    setPendingBusy(true);
+    setPendingStatus("Asking CKB Testnet about " + record.expectedHash + "...");
+    let clientOwner: ReturnType<typeof ccc.ClientPublicTestnet.open> | undefined;
+    try {
+      clientOwner = ccc.ClientPublicTestnet.open();
+      const response = await clientOwner.value.getTransaction(record.expectedHash);
+      const txStatus = response ? String(response.status) : "unknown";
+      if (txStatus === "committed") {
+        forgetPending(record.expectedHash);
+        setPendingStatus("");
+        if (isCurrent) {
+          setSubmittedHash(record.expectedHash);
+          setSubmissionState("confirmed");
+        }
+        setStatus(
+          record.action + " (" + record.itemId + ") is confirmed in block " +
+            String(response?.blockNumber ?? "?") +
+            ". Look up the item to see its current state.",
+        );
+      } else if (txStatus === "pending" || txStatus === "proposed") {
+        if (isCurrent) {
+          setSubmittedHash(record.expectedHash);
+          setSubmissionState("submitted");
+        }
+        setPendingStatus("The node has the transaction (" + txStatus + ") but it is not in a block yet. Do not resubmit; check again later.");
+      } else if (txStatus === "rejected") {
+        setPendingStatus(
+          "The node rejected this transaction" + (response?.reason ? ": " + response.reason : "") +
+            ". It will not be committed; you can discard the local record and build a new preview.",
+        );
+      } else {
+        setPendingStatus(
+          "The node does not report this transaction. It may never have arrived, or this node has not seen it yet. Check the hash with a Testnet explorer before discarding the record.",
+        );
+      }
+    } catch (err) {
+      setPendingStatus("The status check failed: " + (err instanceof Error ? err.message : String(err)) + ". Nothing was changed; try again.");
+    } finally {
+      if (clientOwner) {
+        try {
+          await clientOwner.dispose();
+        } catch {
+          // Cleanup errors do not change the status check.
+        }
+      }
+      setPendingBusy(false);
+    }
+  }
+
+  function discardPending() {
+    if (!pending || pendingBusy) {
+      return;
+    }
+    const confirmed = window.confirm(
+      [
+        "Discard the local record of this lifecycle transaction?",
+        "",
+        "Hash: " + pending.expectedHash,
+        "",
+        "This only removes the record from this browser. If the transaction reached the node it can still be committed, so check the hash with a Testnet explorer first.",
+      ].join("\n"),
+    );
+    if (!confirmed) {
+      return;
+    }
+    if (preview && preview.transaction.hash().toLowerCase() === pending.expectedHash) {
+      setSignedTransaction(null);
+      setSubmittedHash("");
+      setSubmissionState("ready");
+    }
+    forgetPending(pending.expectedHash);
+    setPendingStatus("");
+    setStatus("Local record discarded. Look up the item before preparing another transaction.");
+  }
+
   function clearLocalSignature() {
     if (submissionState !== "ready" || busy) return;
     setSignedTransaction(null);
@@ -341,6 +489,7 @@ export default function ItemLifecyclePanel({
   }
 
   const canBuild = Boolean(
+    !pending &&
     wallet &&
     itemId.trim() &&
     !buildBusy &&
@@ -406,6 +555,42 @@ export default function ItemLifecyclePanel({
               : "Build lifecycle preview"}
         </button>
       </p>
+      {pending &&
+        (submissionState === "uncertain" ||
+          !(preview && preview.transaction.hash().toLowerCase() === pending.expectedHash)) && (
+        <section
+          aria-label="Pending lifecycle transaction"
+          style={{ border: "1px solid #c80", borderRadius: 8, padding: 12, margin: "12px 0" }}
+        >
+          <h3>Lifecycle transaction not yet confirmed</h3>
+          <p>
+            {pending.action} for item <code style={{ overflowWrap: "anywhere" }}>{pending.itemId}</code>{" "}
+            ({pending.fromStatus} → {pending.toStatus}) was handed to the node at {pending.createdAt} and has not been
+            confirmed in this browser (the record survives a reload). Do not submit it again. New previews are blocked until it is resolved.
+          </p>
+          <p>
+            Hash:{" "}
+            <a href={EXPLORER_TX_URL + pending.expectedHash} target="_blank" rel="noreferrer">
+              <code style={{ overflowWrap: "anywhere" }}>{pending.expectedHash}</code>
+            </a>
+          </p>
+          <p>
+            <button type="button" onClick={checkPendingStatus} disabled={pendingBusy}>
+              {pendingBusy ? "Checking..." : "Check status"}
+            </button>{" "}
+            <button type="button" onClick={discardPending} disabled={pendingBusy}>
+              Discard local record
+            </button>
+          </p>
+          {pendingStatus && <p role="status">{pendingStatus}</p>}
+          <details>
+            <summary>Signed transaction JSON</summary>
+            <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 300, overflow: "auto", fontSize: 12 }}>
+              {pending.signedTransactionJson}
+            </pre>
+          </details>
+        </section>
+      )}
       {!wallet && <p>Connect the administrator JoyID wallet to prepare lifecycle transactions.</p>}
       {wallet && (!registryArtifact || !stateArtifact) && (
         <p>The verified CP11.1 contract code is loaded from CKB Testnet when you build the first preview.</p>

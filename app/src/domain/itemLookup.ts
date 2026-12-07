@@ -3,12 +3,19 @@ import {
   decodeRegistryData,
   decodeRegistryScriptArgs,
 } from "./registryCodec";
-import { decodeStateScriptArgs } from "./stateCodec";
+import { decodeStateScriptArgs, encodeStateScriptArgs } from "./stateCodec";
 import { decodeStateCellData } from "./stateDataCodec";
 import type { VerifiedContractBinary } from "./deploymentPreview";
 
-const MAX_OWNER_CELLS = 500;
 const REGISTRY_DATA1_HASH_TYPE_CODE = 0x02;
+// Indexer page size and a safety cap on candidates. Both queries below are
+// keyed by Type Script, so they return one or two cells regardless of how many
+// cells the administrator wallet holds (F-010).
+const INDEXER_PAGE_SIZE = 20;
+const MAX_CANDIDATES = 50;
+
+/** The client calls used by lookup; a narrow type keeps unit tests simple. */
+export type ItemLookupClient = Pick<ccc.Client, "findCells" | "getCellLive">;
 
 export interface ItemLookupResult {
   itemId: string;
@@ -49,6 +56,20 @@ function matchesCodeIdentity(
   );
 }
 
+async function collectCandidates(
+  cells: AsyncGenerator<ccc.Cell>,
+  label: string,
+): Promise<ccc.Cell[]> {
+  const collected: ccc.Cell[] = [];
+  for await (const cell of cells) {
+    collected.push(cell);
+    if (collected.length > MAX_CANDIDATES) {
+      throw new Error("More than " + MAX_CANDIDATES + " " + label + " cells were returned by the indexer.");
+    }
+  }
+  return collected;
+}
+
 export async function lookupItemById(
   client: ccc.Client,
   ownerAddress: string,
@@ -59,28 +80,46 @@ export async function lookupItemById(
   if (registryArtifact.kind !== "registry" || stateArtifact.kind !== "state") {
     throw new Error("Verify the Registry and State binaries before looking up an item.");
   }
-
   const itemId = normalizeItemId(itemIdInput);
   const address = await ccc.Address.fromString(ownerAddress, client);
-  const ownerLock = address.script;
-  const indexedCells: ccc.Cell[] = [];
+  return lookupItemByOwnerLock(client, address.script, itemId, registryArtifact, stateArtifact);
+}
 
-  for await (const cell of client.findCellsByLock(
-    ownerLock,
-    undefined,
-    true,
-    "desc",
-    MAX_OWNER_CELLS,
-  )) {
-    indexedCells.push(cell);
+/**
+ * Find an item's live Registry and State cells with Type Script queries.
+ *
+ * The Registry is found by its code hash (args prefix "0x") filtered by the
+ * administrator Lock; the State cell by its exact Type Script, whose args are
+ * fully determined by the item ID, the Registry type hash and the
+ * administrator Lock hash. Neither query scans the administrator wallet.
+ */
+export async function lookupItemByOwnerLock(
+  client: ItemLookupClient,
+  ownerLockLike: ccc.ScriptLike,
+  itemIdInput: string,
+  registryArtifact: VerifiedContractBinary,
+  stateArtifact: VerifiedContractBinary,
+): Promise<ItemLookupResult> {
+  if (registryArtifact.kind !== "registry" || stateArtifact.kind !== "state") {
+    throw new Error("Verify the Registry and State binaries before looking up an item.");
   }
 
-  const registryCandidates = indexedCells.filter((cell) =>
-    matchesCodeIdentity(
-      cell.cellOutput.type,
-      registryArtifact.codeHash,
-      "data1",
-    )
+  const itemId = normalizeItemId(itemIdInput);
+  const ownerLock = ccc.Script.from(ownerLockLike);
+
+  const registryCandidates = await collectCandidates(
+    client.findCells(
+      {
+        script: { codeHash: registryArtifact.codeHash, hashType: "data1", args: "0x" },
+        scriptType: "type",
+        scriptSearchMode: "prefix",
+        filter: { script: ownerLock },
+        withData: true,
+      },
+      "desc",
+      INDEXER_PAGE_SIZE,
+    ),
+    "Registry",
   );
   const liveRegistryCells = new Map<string, ccc.Cell>();
   for (const candidate of registryCandidates) {
@@ -129,12 +168,27 @@ export async function lookupItemById(
     throw new Error("The live Registry does not reference the verified State binary.");
   }
 
-  const stateCandidates = indexedCells.filter((cell) =>
-    matchesCodeIdentity(
-      cell.cellOutput.type,
-      stateArtifact.codeHash,
-      "data1",
-    )
+  const expectedStateType = ccc.Script.from({
+    codeHash: stateArtifact.codeHash,
+    hashType: "data1",
+    args: encodeStateScriptArgs({
+      itemId,
+      trustedRegistryTypeHash: registryType.hash(),
+      adminLockHash: ownerLock.hash(),
+    }),
+  });
+  const stateCandidates = await collectCandidates(
+    client.findCells(
+      {
+        script: expectedStateType,
+        scriptType: "type",
+        scriptSearchMode: "exact",
+        withData: true,
+      },
+      "desc",
+      INDEXER_PAGE_SIZE,
+    ),
+    "State",
   );
   const liveStateCells = new Map<string, ccc.Cell>();
   for (const candidate of stateCandidates) {
@@ -185,7 +239,6 @@ export async function lookupItemById(
   if (!stateType) {
     throw new Error("The live State cell is missing its Type Script.");
   }
-
 
   const stateData = decodeStateCellData(stateCell.outputData);
   return {

@@ -1,0 +1,90 @@
+name: Contracts
+
+# Week 15 (F-007/F-008): build the contracts on a clean runner and compare the
+# binaries with hashes recorded elsewhere.
+#   native: Ubuntu 24.04 + clang-18 + the rustc pinned in rust-toolchain.toml,
+#           compared with checksums-native.txt recorded from the local WSL build.
+#   docker: scripts/reproducible_build_docker in the pinned nervos/llvm-n-rust
+#           image, compared with checksums.txt (written by --update).
+# A missing checksums file is reported as a notice and the hashes are uploaded
+# so they can be reviewed and committed.
+
+on:
+  push:
+    branches: [main, week-15]
+    paths:
+      - "reuse-loop-contracts/**"
+      - ".github/workflows/contracts.yml"
+  pull_request:
+    paths:
+      - "reuse-loop-contracts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native build, tests and hash check
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: reuse-loop-contracts
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang 18 and LLVM tools
+        run: sudo apt-get update && sudo apt-get install -y clang-18 llvm-18
+      - name: Install the pinned Rust toolchain
+        run: make prepare
+      - name: Record toolchain
+        run: |
+          rustc -vV
+          cargo -V
+          scripts/find_clang
+          clang-18 --version | head -n 1
+      - name: AR guard rejects a host ar
+        run: |
+          if make -C contracts/state build AR=/usr/bin/ar; then
+            echo "::error::make build accepted /usr/bin/ar"; exit 1
+          fi
+      - name: Build
+        run: make build
+      - name: Test
+        run: make test
+      - name: Compare with the local WSL build
+        run: |
+          sha256sum build/release/registry build/release/state | tee ci-native-hashes.txt
+          if [ -f checksums-native.txt ]; then
+            sha256sum -c checksums-native.txt
+          else
+            echo "::notice::checksums-native.txt is not committed yet; hashes uploaded as an artifact."
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contracts-native-hashes
+          path: reuse-loop-contracts/ci-native-hashes.txt
+
+  docker:
+    name: Docker reproducible build
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: reuse-loop-contracts
+    env:
+      # Let rustup inside the image install the toolchain from rust-toolchain.toml.
+      DOCKER_RUN_ARGS: -e RUSTUP_AUTO_INSTALL=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in the pinned image and check checksums.txt
+        run: |
+          if [ -f checksums.txt ]; then
+            scripts/reproducible_build_docker
+          else
+            scripts/reproducible_build_docker --update
+            echo "::notice::checksums.txt is not committed yet; generated file uploaded as an artifact."
+          fi
+          cat checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contracts-docker-checksums
+          path: reuse-loop-contracts/checksums.txt

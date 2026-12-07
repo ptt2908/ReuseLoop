@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, week-14]
+    branches: [main, week-14, week-15]
   pull_request:
 
 permissions:

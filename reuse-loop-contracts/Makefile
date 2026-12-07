@@ -10,7 +10,11 @@ CUSTOM_RUSTFLAGS := -C debug-assertions
 # Additional cargo args to append here. For example, one can use
 # make test CARGO_ARGS="-- --nocapture" so as to inspect data emitted to
 # stdout in unit tests
-CARGO_ARGS :=
+#
+# --locked makes cargo fail instead of silently updating Cargo.lock, so every
+# build uses the committed dependency versions (F-007). Passing CARGO_ARGS on
+# the command line replaces it; keep --locked when building binaries to deploy.
+CARGO_ARGS := --locked
 MODE := release
 # Tweak this to change the clang version to use for building C code. By default
 # we use a bash script with some heuristics to find clang in current system.
@@ -142,8 +146,10 @@ generate-native-simulator:
 		echo "		Otherwise compilation may fail."; \
 	fi;
 
+# Installs the toolchain pinned in rust-toolchain.toml (with the RISC-V target).
 prepare:
-	rustup target add riscv64imac-unknown-none-elf
+	rustup toolchain install $$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml) \
+		--profile minimal --target riscv64imac-unknown-none-elf
 
 # Generate checksum info for reproducible build
 CHECKSUM_FILE := build/checksums-$(MODE).txt

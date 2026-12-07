@@ -1,0 +1,12 @@
+# Keep shell scripts, Makefiles and checksum files LF on every platform, so a
+# Windows checkout can still run them in WSL and `sha256sum -c` works (Week 15).
+* text=auto
+*.sh text eol=lf
+reuse-loop-contracts/scripts/* text eol=lf
+Makefile text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+SHA256SUMS text eol=lf
+checksums*.txt text eol=lf
+artifacts/cp11/registry binary
+artifacts/cp11/state binary
