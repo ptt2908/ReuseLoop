@@ -29,7 +29,16 @@ The first run (22:58, commit `77770b0`) failed at every build. `reuse-loop-contr
 | `npm run lint` | **Pass**, no findings |
 | `npm run build` | **Pass.** Main chunk 808.82 kB (252.96 kB gzip); the existing large-chunk warning remains |
 
+## CI — 2026-12-07 23:34–23:36 (UTC+7), commit `e822961`
+
+| Workflow / job | Result |
+|---|---|
+| Contracts / Native build, tests and hash check ([run](https://github.com/ptt2908/ReuseLoop/actions/runs/47868113899/job/146799855347)) | **Pass.** A clean GitHub `ubuntu-24.04` runner (clang-18, rustc 1.99.1 from `rust-toolchain.toml`) built both contracts, passed `make test`, refused `AR=/usr/bin/ar`, and `sha256sum -c checksums-native.txt` matched the local WSL hashes. **Two independent machines produce identical binaries.** |
+| Contracts / Docker reproducible build ([run](https://github.com/ptt2908/ReuseLoop/actions/runs/47868113899/job/146799855831)) | **Pass.** `scripts/reproducible_build_docker --update` built in the pinned `nervos/llvm-n-rust` image and generated the first `checksums.txt` (uploaded as the `contracts-docker-checksums` artifact; it will be committed so later runs verify against it) |
+| CI / App lint, test and build | **Pass** |
+| CI / CP11.1 artifact hashes | **Pass** |
+
 ## Not yet verified
 
-- **CI (`contracts.yml`)**: runs after `week-15` is pushed. It will compare a clean Ubuntu 24.04 runner build with `checksums-native.txt` and produce the first Docker `checksums.txt`.
+- Whether the Docker-image build matches the native hashes (compared when `checksums.txt` is committed). If the image ships a different LLVM, Docker stays the canonical path for a deployment and the native file remains a second check.
 - **Browser checks of the new tracking UI** (reload with a pending record, an unknown outcome after a blocked send, Check status, Discard): covered by unit tests only this week. A live check needs a signed transaction, so none was sent.

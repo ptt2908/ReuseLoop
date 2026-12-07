@@ -101,7 +101,9 @@ All checks were run by `scripts/verify-w15.ps1` on 7 Dec 2026, against clean clo
 | App tests (`npm test`, Vitest) | 94 passed in 12 files (76 existing + 18 new) |
 | Lint (`npm run lint`) | Passed |
 | App build (`npm run build`) | Passed; large-chunk warning remains (808.82 kB, 252.96 kB gzip) |
-| CI `contracts.yml` (clean runner + Docker) | Runs after `week-15` is pushed; result to be recorded in Week 16 |
+| CI `contracts.yml`, native job (clean GitHub `ubuntu-24.04` runner) | Passed; build, 77 tests and AR guard OK, and **`sha256sum -c checksums-native.txt` matched the local WSL hashes** |
+| CI `contracts.yml`, Docker job (pinned `nervos/llvm-n-rust` image) | Passed; first `checksums.txt` generated (to be committed and compared with the native hashes in Week 16) |
+| CI app job and CP11.1 artifact-hash job | Passed |
 | Browser check of the new pending-transaction UI | Not run; covered by unit tests (a live check needs a signed transaction) |
 
 ### 3.1. Issue Found by the Clean-Clone Check
@@ -145,7 +147,7 @@ The decision depends on the final demo date, which is still pending from the pro
 
 ## 6. Plan for Week 16
 
-1. Push `week-15`, confirm both CI jobs, and commit `checksums.txt` from the Docker job.
+1. Commit `checksums.txt` from the Docker job and compare it with the native hashes; merge `week-15` into `main`.
 2. App: F-013, F-014, F-004 to F-006, with browser checks.
 3. Contracts on `cp12`: remove the lifecycle duplicate scan, add `RETIRED` with burn-from-`RETIRED`, add the loan-reference hash, and measure cycles for 1/10/100 items.
 4. ADRs for Registry contention and admin recovery; decide on CP12 deployment.
@@ -157,8 +159,8 @@ ReuseLoop now answers both community reviews:
 - **Feedback log:** all 13 Nervos Talk points and the Telegram points are tracked as F-007 to F-021, with acceptance criteria.
 - **Reproducible contract build:**
   - pinned toolchain, `--locked`, path remapping, and an LLVM-tool guard;
-  - two clean builds at different paths produce byte-identical binaries;
-  - a CI workflow is ready to compare a clean runner and the pinned Docker image.
+  - two clean builds at different paths in WSL and a clean GitHub runner produce byte-identical binaries;
+  - the pinned Docker build also runs in CI.
 - **Clean-clone failure fixed:** the verification also caught and fixed a long-standing problem that would have stopped any fresh clone from building.
 - **Item lookup:** uses exact Type Script queries instead of scanning the administrator wallet.
 - **Lifecycle transactions:** they survive reloads, and a failed send is resolved against the node before anything is called "uncertain".
