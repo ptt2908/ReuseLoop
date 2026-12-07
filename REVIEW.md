@@ -40,10 +40,10 @@ You can also look up item 1, an earlier registration test: `0xe10d19809260fad918
 
 ```sh
 cd app && npm test && npm run lint && npm run build
-cd reuse-loop-contracts && make prepare && make build && make test   # Linux/WSL, Rust + Clang 16+
+cd reuse-loop-contracts && make prepare && make build && make test   # Linux/WSL, clang 16+; or scripts/reproducible_build_docker
 ```
 
-The [Week 14 verification log](docs/verification-w14.md) records the latest results. Rebuilt contract binaries do not have the CP11.1 hashes; [build provenance](docs/build-provenance.md) explains why that is expected.
+The [Week 15 verification log](docs/verification-w15.md) records the latest results; a native Ubuntu 24.04 + clang-18 build should match `reuse-loop-contracts/checksums-native.txt`. Rebuilt contract binaries do not have the CP11.1 hashes; [build provenance](docs/build-provenance.md) explains why that is expected.
 
 ## 4. What feedback is most useful
 

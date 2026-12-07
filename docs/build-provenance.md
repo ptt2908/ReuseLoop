@@ -52,6 +52,7 @@ Two community reviews asked for builds that anyone can reproduce. CP11.1 itself 
 | `--remap-path-prefix` for the checkout (`→ /reuse-loop-contracts`) and `CARGO_HOME` (`→ /cargo`); `-ffile-prefix-map` for the C part through `TARGET_CFLAGS` | Panic/assertion messages no longer contain `/home/<user>/...` or the checkout path |
 | `make build` runs `check-tools` first: it stops unless `AR` and `OBJCOPY` report an LLVM version | A host `ar` (GNU ar, or BSD ar on macOS) can drop `libc.o` from the `ckb-std` archive and change the code hash |
 | `.gitattributes` keeps scripts, Makefiles, TOML and checksum files LF | The Windows checkout of this repository has `scripts/find_clang` and `SHA256SUMS` as CRLF files, which WSL cannot run or check |
+| `scripts/find_clang` and `scripts/reproducible_build_docker` marked executable in git (`100755`) | They were stored as `100644`, so a fresh Linux clone or CI runner could not run them; found by the Week 15 clean-clone check |
 | CI workflow `contracts.yml` | Builds natively on a clean Ubuntu 24.04 runner and in the pinned Docker image, runs the tests, and compares hashes |
 
 ### Supported build paths
